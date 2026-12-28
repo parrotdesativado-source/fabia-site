@@ -1,0 +1,27 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel da Fábia</title>
+<style>body{font:1rem/1.6 system-ui;background:#faf3f0;color:#2d3848;max-width:34rem;margin:auto;padding:1.5rem}input,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0;border:1px solid #dfbdb2;border-radius:.6rem}button{background:#8a3e10;color:#fff;cursor:pointer}li{margin-bottom:1rem}</style>
+<h1>Painel da Fábia</h1><p id="msg" role="status"></p>
+<form id="login"><input id="email" type="email" placeholder="E-mail" required><input id="senha" type="password" placeholder="Senha" required><button>Entrar</button></form>
+<div id="painel" hidden><form id="novo"><textarea id="texto" rows="5" maxlength="5000" placeholder="Escreva a frase ou o texto" required></textarea><label>Imagem (opcional)<input id="foto" type="file" accept="image/*"></label><button>Publicar</button></form><h2>Publicações</h2><ul id="lista"></ul><button id="sair">Sair</button></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+if(!window.SUPABASE_URL){say('Falta preencher o arquivo config.js.');$('login').hidden=true}else{
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{storage:sessionStorage}});
+async function tela(){const{data}=await db.auth.getSession();$('login').hidden=!!data.session;$('painel').hidden=!data.session;if(data.session)listar()}
+async function listar(){const{data,error}=await db.from('posts').select('*').order('created_at',{ascending:false});if(error)return say('Erro ao carregar: '+error.message);
+$('lista').replaceChildren(...data.map(p=>{const li=document.createElement('li'),b=document.createElement('button');li.textContent=p.body.slice(0,120);b.textContent='Excluir';b.onclick=async()=>{if(!confirm('Excluir esta publicação?'))return;
+const r=await db.from('posts').delete().eq('id',p.id).select();if(r.error||!r.data.length)return say('Não foi possível excluir.');
+if(p.image_path)await db.storage.from('posts').remove([p.image_path]);say('Publicação excluída.');listar()};li.append(b);return li}))}
+$('login').onsubmit=async e=>{e.preventDefault();const{error}=await db.auth.signInWithPassword({email:$('email').value,password:$('senha').value});say(error?'E-mail ou senha incorretos, ou falha de conexão.':'');$('senha').value='';tela()};
+$('novo').onsubmit=async e=>{e.preventDefault();const btn=e.submitter;btn.disabled=true;say('Publicando...');try{
+let image_path=null,image_url=null;const f=$('foto').files[0];
+if(f){const img=await createImageBitmap(f),k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.8));image_path=crypto.randomUUID()+'.jpg';
+const up=await db.storage.from('posts').upload(image_path,blob,{contentType:'image/jpeg'});if(up.error)throw up.error;
+image_url=db.storage.from('posts').getPublicUrl(image_path).data.publicUrl}
+const{error}=await db.from('posts').insert({body:$('texto').value.trim(),image_url,image_path});if(error)throw error;
+$('novo').reset();say('Publicado!');listar()}catch(x){say('Não foi possível publicar: '+x.message)}btn.disabled=false};
+$('sair').onclick=async()=>{await db.auth.signOut();say('');tela()};
+tela()}
+</script></html>
